@@ -236,6 +236,11 @@
       </div>
       <div class="field"><label>检查间隔（小时）</label><input type="number" id="setInterval" min="1" max="720"></div>
       <div class="field"><label>续期窗口（天，0=用各站默认）</label><input type="number" id="setWindow" min="0"></div>
+    <div class="field" style="grid-column:1/-1;margin-top:6px">
+      <label>展示的接入网站</label>
+      <div id="setSites" style="display:flex;flex-wrap:wrap;gap:14px;margin-top:8px"></div>
+      <p class="hint" style="margin-top:8px">勾选的网站才出现在分组标签里，并计入「全部域名」；全不选则只保留「全部域名」标签。</p>
+    </div>
     </div>
     <p class="hint" style="margin-top:14px">自动续期只对域名行里单独打开开关的域名生效。进入续期窗口后，调度器会自动续期。</p>
     <div style="text-align:right;margin-top:18px">
@@ -248,6 +253,12 @@
 <script>
 let providers = [];
 let current = 'all';
+let settings = {};
+
+function visibleKeys(){
+  const v = settings.visible_providers;
+  return Array.isArray(v) ? v : providers.map(p=>p.key);
+}
 
 function toast(msg){
   const t=document.getElementById('toast');
@@ -258,7 +269,10 @@ function closeModal(id){document.getElementById(id).style.display='none';}
 
 async function init(){
   providers = await (await fetch('/api/providers')).json();
-  document.getElementById('stSites').textContent = providers.filter(p=>p.configured&&p.key!=='manual').length;
+  settings = (await (await fetch('/api/autorenew')).json()).settings || {};
+  const vis=visibleKeys();
+  if(current!=='all' && !vis.includes(current)) current='all';
+  document.getElementById('stSites').textContent = providers.filter(p=>p.configured&&p.key!=='manual'&&vis.includes(p.key)).length;
   renderTabs();
   loadDomains(false);
 }
@@ -272,7 +286,8 @@ function updateStats(domains){
 function renderTabs(){
   const el=document.getElementById('tabs');
   const allTab=`<div class="tab ${current==='all'?'active':''}" onclick="selectProvider('all')">🌐 全部域名</div>`;
-  el.innerHTML = allTab + providers.map(p=>`
+  const vis=visibleKeys();
+  el.innerHTML = allTab + providers.filter(p=>vis.includes(p.key)).map(p=>`
     <div class="tab ${current===p.key?'active':''}" onclick="selectProvider('${p.key}')">
       <span class="dot ${p.configured?'':'off'}"></span>${esc(p.name)}
     </div>`).join('');
@@ -507,9 +522,15 @@ async function openLogs(){
 // ---- 全局设置 ----
 async function openSettings(){
   const d=await (await fetch('/api/autorenew')).json();
+  settings=d.settings||{};
   document.getElementById('setEnabled').checked=d.settings.auto_renew_enabled;
   document.getElementById('setInterval').value=d.settings.check_interval_hours;
   document.getElementById('setWindow').value=d.settings.renew_before_days;
+  const vis=visibleKeys();
+  document.getElementById('setSites').innerHTML=providers.map(p=>`
+    <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+      <input type="checkbox" value="${p.key}" ${vis.includes(p.key)?'checked':''}>${esc(p.name)}
+    </label>`).join('');
   document.getElementById('setModal').style.display='flex';
 }
 async function saveSettings(){
@@ -517,10 +538,12 @@ async function saveSettings(){
     auto_renew_enabled:document.getElementById('setEnabled').checked,
     check_interval_hours:+document.getElementById('setInterval').value,
     renew_before_days:+document.getElementById('setWindow').value,
+    visible_providers:[...document.querySelectorAll('#setSites input:checked')].map(x=>x.value),
   };
   await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   toast('设置已保存（重启容器后检查间隔生效）');
   closeModal('setModal');
+  init();
 }
 
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}

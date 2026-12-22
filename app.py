@@ -64,6 +64,15 @@ def save_config(cfg):
         os.replace(tmp, CONFIG_PATH)
 
 
+def visible_provider_keys(cfg):
+    """用户选择展示的 provider；未设置（None）时默认全部展示。"""
+    keys = cfg.get("settings", {}).get("visible_providers")
+    if not isinstance(keys, list):
+        return list(all_providers().keys())
+    valid = set(all_providers().keys())
+    return [k for k in keys if k in valid]
+
+
 def append_log(level, msg):
     line = f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [{level}] {msg}\n"
     with open(LOG_PATH, "a", encoding="utf-8") as f:
@@ -200,7 +209,10 @@ def api_domains_all():
     all_domains = []
     errors = []
     notes = cfg.get("notes", {})
+    visible = visible_provider_keys(cfg)
     for key, cls in all_providers().items():
+        if key not in visible:
+            continue
         creds = cfg["credentials"].get(key, {})
         # 需要凭证但没配齐的网站跳过（无字段的 provider 视为已配置）
         if cls.fields and not all(creds.get(f["key"]) for f in cls.fields):
@@ -370,6 +382,9 @@ def api_settings():
     for k in DEFAULT_SETTINGS:
         if k in data:
             cfg["settings"][k] = data[k]
+    if "visible_providers" in data and isinstance(data["visible_providers"], list):
+        valid = set(all_providers().keys())
+        cfg["settings"]["visible_providers"] = [str(k) for k in data["visible_providers"] if str(k) in valid]
     save_config(cfg)
     append_log("INFO", f"更新全局设置: {data}")
     return jsonify({"ok": True, "settings": cfg["settings"]})
