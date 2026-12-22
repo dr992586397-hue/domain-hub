@@ -1,0 +1,15 @@
+appname               = domainhub
+version               = 1.0.0
+display_name          = 域名管家
+desc                  = 免费域名聚合管理面板，自动拉取域名和到期时间、手动续期、到期前自动续期、手工补录。插件式架构，已内置 DNSHE、DigitalPlat，密钥与数据全部保存在本地 NAS。
+platform              = all
+source                = thirdparty
+maintainer            = xyzdr
+maintainer_url        = https://github.com/dr992586397-hue/domain-hub
+distributor           = xyzdr
+distributor_url       = https://github.com/dr992586397-hue/domain-hub
+desktop_uidir         = ui
+desktop_applaunchname = domainhub.Application
+os_min_version        = 1.1.3100
+ctl_stop              = true
+changelog             = 首个版本：多站域名聚合、到期追踪、手动/自动续期、手工补录与备注。

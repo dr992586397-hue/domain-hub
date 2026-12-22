@@ -1,0 +1,12 @@
+services:
+  domainhub:
+    build: ./src
+    image: domainhub:local
+    container_name: domainhub
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - "/var/apps/domainhub/shares/domainhub/data:/app/data"
+    environment:
+      TZ: Asia/Shanghai

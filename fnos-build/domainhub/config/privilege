@@ -1,0 +1,8 @@
+{
+    "defaults":
+    {
+        "run-as": "package"
+    },
+    "username": "docker-domainhub",
+    "groupname": "docker-domainhub"
+}

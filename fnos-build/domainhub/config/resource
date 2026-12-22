@@ -1,0 +1,20 @@
+{
+  "docker-project": {
+    "projects": [
+      {
+        "name": "domainhub",
+        "path": "docker"
+      }
+    ]
+  },
+  "data-share": {
+    "shares": [
+      {
+        "name": "domainhub"
+      },
+      {
+        "name": "domainhub/data"
+      }
+    ]
+  }
+}
