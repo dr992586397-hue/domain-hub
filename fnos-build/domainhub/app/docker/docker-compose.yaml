@@ -1,7 +1,7 @@
 services:
   domainhub:
-    build: ./src
     image: domainhub:local
+    pull_policy: missing
     container_name: domainhub
     restart: unless-stopped
     ports:

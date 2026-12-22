@@ -258,7 +258,7 @@ function closeModal(id){document.getElementById(id).style.display='none';}
 
 async function init(){
   providers = await (await fetch('/api/providers')).json();
-  document.getElementById('stSites').textContent = providers.filter(p=>p.configured||p.key==='manual').length;
+  document.getElementById('stSites').textContent = providers.filter(p=>p.configured&&p.key!=='manual').length;
   renderTabs();
   loadDomains(false);
 }
