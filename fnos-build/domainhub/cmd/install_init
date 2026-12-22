@@ -1,5 +1,13 @@
 #!/bin/bash
-
-### This script is called before the user installs the application.
-
+# Import the bundled docker image before appcenter starts the docker-project.
+IMG=""
+for p in "$TRIM_APPDEST/docker/domainhub-image.tar.gz" \
+         "$(dirname "$0")/../docker/domainhub-image.tar.gz" \
+         "$(dirname "$0")/../app/docker/domainhub-image.tar.gz"; do
+    if [ -f "$p" ]; then IMG="$p"; break; fi
+done
+if [ -n "$IMG" ]; then
+    docker load -i "$IMG" >/dev/null 2>&1
+    docker tag domain-hub:local domainhub:local >/dev/null 2>&1
+fi
 exit 0
