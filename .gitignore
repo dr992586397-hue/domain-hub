@@ -2,6 +2,14 @@
 data/
 *.log
 
+# 飞牛签名材料：私钥与证书绝不能进公开仓库
+fnos-build/cert/
+fnos-build/tools/
+*.key
+*.crt
+*.csr
+*.fpk
+
 # Python 虚拟环境与缓存
 .venv/
 venv/
