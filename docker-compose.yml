@@ -1,0 +1,12 @@
+services:
+  domain-hub:
+    build: .
+    image: domain-hub:local
+    container_name: domain-hub
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - './data:/app/data'
+    environment:
+      TZ: Asia/Shanghai

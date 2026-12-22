@@ -1,0 +1,22 @@
+{
+  "credentials": {
+    "dnshe": {
+      "api_key": "在这里填 DNSHE 的 API Key",
+      "api_secret": "在这里填 DNSHE 的 API Secret"
+    },
+    "digitalplat": {
+      "api_token": "dp_live_在这里填 DigitalPlat 的 API Token"
+    }
+  },
+  "auto_renew": {
+    "dnshe": {},
+    "digitalplat": {}
+  },
+  "manual_domains": [],
+  "notes": {},
+  "settings": {
+    "auto_renew_enabled": true,
+    "check_interval_hours": 12,
+    "renew_before_days": 0
+  }
+}
