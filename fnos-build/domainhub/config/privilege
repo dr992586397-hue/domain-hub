@@ -4,5 +4,6 @@
         "run-as": "package"
     },
     "username": "docker-domainhub",
-    "groupname": "docker-domainhub"
+    "groupname": "docker-domainhub",
+    "join-groups": ["docker"]
 }

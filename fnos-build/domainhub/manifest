@@ -1,5 +1,5 @@
 appname               = domainhub
-version               = 1.0.3
+version               = 1.0.4
 display_name          = 域名管家
 desc                  = 免费域名聚合管理面板，自动拉取域名和到期时间、手动续期、到期前自动续期、手工补录。插件式架构，已内置 DNSHE、DigitalPlat，密钥与数据全部保存在本地 NAS。
 platform              = x86
@@ -12,4 +12,4 @@ desktop_uidir         = ui
 desktop_applaunchname = domainhub.Application
 os_min_version        = 1.1.3100
 ctl_stop              = true
-changelog             = 内置离线镜像，安装与升级均不依赖外部镜像仓库。
+changelog             = 容器由 main 脚本自管，离线镜像随包，安装升级均不依赖外部仓库。
