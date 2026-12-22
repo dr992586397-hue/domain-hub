@@ -11,7 +11,13 @@
 - **手工补录**：不能通过 API 获取的网站，手动录入域名、网站、到期日、备注，到期日可一键顺延
 - **备注**：任意域名可加本地备注，不改动网站数据
 - **数据概览**：域名总数、30 天内到期、已开启自动续期、接入网站数实时统计
+- **一个网站多个 API 账号**：在「🔑 配置密钥」里为同一家服务商添加多个账号，各自独立成组、独立缓存/续期/备注
+- **展示分组自选**：「⚙ 全局设置」勾选要展示的账号，未勾选的不出现在标签栏与「全部域名」聚合
 - **插件式扩展**：在 `providers/` 下加一个适配器文件即自动被发现，无需改主程序
+
+## 飞牛 fnOS 应用
+
+仓库内含 `fnos-build/domainhub/`（fnpack Docker 模板改造的 FPK 工程）与 `fnos-store/`（上架材料）。签名包用 `fnpack build` 生成，桌面入口为 iframe 窗口模式。当前 FPK 引用 NAS 本地镜像 `domainhub:local`，仅可本机安装；上架前需先解决镜像分发，详见 `fnos-store/上架材料.md` 第八节。
 
 ## 已支持的服务商
 
@@ -26,7 +32,7 @@
 ### Docker Compose（推荐）
 
 ```bash
-git clone <你的仓库地址>.git domain-hub
+git clone https://github.com/dr992586397-hue/domain-hub.git domain-hub
 cd domain-hub
 mkdir -p data
 cp config.example.json data/config.json
@@ -62,6 +68,7 @@ python app.py
 - 自动续期总开关
 - 检查间隔（默认 12 小时）
 - 续期窗口覆盖（默认 0 = 用各服务商自己的窗口）
+- 展示的接入账号（勾选哪些账号出现在分组标签与「全部域名」中）
 
 ## 目录结构
 
@@ -78,7 +85,9 @@ domain-hub/
 ├── config.example.json     # 示例配置（复制为 data/config.json）
 ├── Dockerfile
 ├── docker-compose.yml
-└── requirements.txt
+├── requirements.txt
+├── fnos-build/domainhub/  # 飞牛 FPK 工程（manifest / cmd / config / app）
+└── fnos-store/           # 上架材料与图标
 ```
 
 ## 新增一个网站
