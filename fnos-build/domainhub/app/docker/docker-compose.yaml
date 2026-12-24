@@ -4,6 +4,8 @@ services:
     pull_policy: missing
     container_name: domainhub
     restart: unless-stopped
+    # 复用 Docker 内置 bridge，不新建自定义网络、不额外占用网段
+    network_mode: bridge
     ports:
       - "5000:5000"
     volumes:

@@ -9,14 +9,17 @@
 - 每个域名可开启自动续期（后台定时检查，进入续期窗口自动续）
 - 续期日志
 """
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import threading
 import time
 import uuid
 from datetime import datetime
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, make_response, request, send_from_directory
 
 from providers import all_providers, get_provider
 
@@ -24,9 +27,194 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(BASE_DIR, "data"))
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 LOG_PATH = os.path.join(DATA_DIR, "renew.log")
+AUTH_PATH = os.path.join(DATA_DIR, "auth.json")
 os.makedirs(DATA_DIR, exist_ok=True)
 
 app = Flask(__name__, static_folder="static")
+
+# ---------------- 访问鉴权（自带登录，保护所有业务接口） ----------------
+# 密码以 PBKDF2-HMAC-SHA256 + 随机盐存放于本地 data/auth.json，不存明文；
+# 登录后签发随机会话令牌并写入 HttpOnly Cookie，所有业务 /api/* 均校验会话。
+COOKIE_NAME = "domainhub_session"
+SESSION_TTL = 30 * 24 * 3600
+AUTH_PUBLIC = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout"}
+_auth_lock = threading.Lock()
+_login_fails = {}
+
+
+def _hash_password(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), 200000)
+    return salt, dk.hex()
+
+
+def _load_auth():
+    if not os.path.exists(AUTH_PATH):
+        return {"salt": "", "hash": "", "sessions": {}}
+    try:
+        with open(AUTH_PATH, encoding="utf-8") as f:
+            a = json.load(f)
+        a.setdefault("salt", "")
+        a.setdefault("hash", "")
+        a.setdefault("sessions", {})
+        return a
+    except Exception:
+        return {"salt": "", "hash": "", "sessions": {}}
+
+
+def _save_auth(a):
+    with _auth_lock:
+        tmp = AUTH_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(a, f, ensure_ascii=False)
+        os.replace(tmp, AUTH_PATH)
+
+
+def _purge_sessions(a):
+    now = time.time()
+    for tok in list(a["sessions"].keys()):
+        if a["sessions"][tok] <= now:
+            a["sessions"].pop(tok, None)
+
+
+def _current_token():
+    return request.cookies.get(COOKIE_NAME) or request.headers.get("X-DomainHub-Token", "")
+
+
+def _is_authed():
+    tok = _current_token()
+    if not tok:
+        return False
+    a = _load_auth()
+    exp = a["sessions"].get(tok, 0)
+    if exp <= time.time():
+        return False
+    return bool(a.get("hash"))
+
+
+def _issue_session(a):
+    _purge_sessions(a)
+    tok = secrets.token_urlsafe(32)
+    a["sessions"][tok] = time.time() + SESSION_TTL
+    # 限制并存会话数，避免长期累积
+    if len(a["sessions"]) > 20:
+        for k in sorted(a["sessions"], key=lambda x: a["sessions"][x])[:-20]:
+            a["sessions"].pop(k, None)
+    _save_auth(a)
+    return tok
+
+
+def _session_response(tok):
+    resp = make_response(jsonify({"ok": True, "initialized": True, "authenticated": True}))
+    resp.set_cookie(COOKIE_NAME, tok, max_age=SESSION_TTL, httponly=True,
+                    samesite="Lax", path="/", secure=request.is_secure)
+    return resp
+
+
+def _too_many_attempts():
+    key = request.remote_addr or "unknown"
+    now = time.time()
+    cnt, ts = _login_fails.get(key, (0, 0))
+    if now - ts > 300:
+        cnt, ts = 0, now
+    return cnt >= 15
+
+
+def _note_fail():
+    key = request.remote_addr or "unknown"
+    now = time.time()
+    cnt, ts = _login_fails.get(key, (0, 0))
+    if now - ts > 300:
+        cnt = 0
+    _login_fails[key] = (cnt + 1, now)
+
+
+@app.before_request
+def _auth_guard():
+    if not request.path.startswith("/api/"):
+        return None
+    if request.path in AUTH_PUBLIC:
+        return None
+    if _is_authed():
+        return None
+    return jsonify({"ok": False, "error": "未登录或登录已过期，请先登录", "auth_required": True}), 401
+
+
+@app.route("/api/auth/status")
+def api_auth_status():
+    a = _load_auth()
+    return jsonify({
+        "initialized": bool(a.get("hash")),
+        "authenticated": _is_authed(),
+    })
+
+
+@app.route("/api/auth/setup", methods=["POST"])
+def api_auth_setup():
+    a = _load_auth()
+    if a.get("hash"):
+        return jsonify({"ok": False, "message": "访问密码已设置，请直接登录"}), 409
+    data = request.get_json(force=True) or {}
+    pw = str(data.get("password", ""))
+    if len(pw) < 8:
+        return jsonify({"ok": False, "message": "密码至少需要 8 位"}), 400
+    salt, h = _hash_password(pw)
+    a["salt"], a["hash"], a["sessions"] = salt, h, {}
+    tok = _issue_session(a)
+    append_log("INFO", "已初始化访问密码")
+    return _session_response(tok)
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def api_auth_login():
+    if _too_many_attempts():
+        return jsonify({"ok": False, "message": "尝试次数过多，请 5 分钟后再试"}), 429
+    a = _load_auth()
+    if not a.get("hash"):
+        return jsonify({"ok": False, "message": "尚未设置访问密码"}), 400
+    data = request.get_json(force=True) or {}
+    pw = str(data.get("password", ""))
+    _, calc = _hash_password(pw, a["salt"])
+    if not hmac.compare_digest(calc, a["hash"]):
+        _note_fail()
+        append_log("WARN", "登录密码校验失败")
+        return jsonify({"ok": False, "message": "密码错误"}), 401
+    _login_fails.pop(request.remote_addr or "unknown", None)
+    tok = _issue_session(a)
+    append_log("INFO", "用户登录成功")
+    return _session_response(tok)
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def api_auth_logout():
+    tok = _current_token()
+    if tok:
+        a = _load_auth()
+        a["sessions"].pop(tok, None)
+        _save_auth(a)
+    resp = make_response(jsonify({"ok": True}))
+    resp.delete_cookie(COOKIE_NAME, path="/")
+    return resp
+
+
+@app.route("/api/auth/password", methods=["POST"])
+def api_auth_password():
+    if not _is_authed():
+        return jsonify({"ok": False, "message": "请先登录"}), 401
+    a = _load_auth()
+    data = request.get_json(force=True) or {}
+    old_pw = str(data.get("old_password", ""))
+    new_pw = str(data.get("new_password", ""))
+    _, calc = _hash_password(old_pw, a["salt"])
+    if not hmac.compare_digest(calc, a["hash"]):
+        return jsonify({"ok": False, "message": "当前密码不正确"}), 400
+    if len(new_pw) < 8:
+        return jsonify({"ok": False, "message": "新密码至少需要 8 位"}), 400
+    salt, h = _hash_password(new_pw)
+    a["salt"], a["hash"], a["sessions"] = salt, h, {}
+    tok = _issue_session(a)
+    append_log("INFO", "访问密码已修改，其他登录已失效")
+    return _session_response(tok)
 
 DEFAULT_SETTINGS = {
     "auto_renew_enabled": True,

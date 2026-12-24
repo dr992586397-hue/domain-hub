@@ -158,10 +158,44 @@
   .modal-card{box-shadow:0 24px 60px rgba(16,20,40,.24);border-radius:16px}
   .modal-card h2{font-size:18px;font-weight:700;letter-spacing:-.3px}
   .modal-foot{display:flex;gap:10px;margin-top:20px;justify-content:flex-end}
+
+  /* 访问鉴权登录门 */
+  #authGate{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;
+    background:linear-gradient(135deg,#eef1f8 0%,#f8f9fc 55%,#f4f6fb 100%);padding:20px}
+  .auth-card{width:min(420px,94vw);background:#fff;border:1px solid var(--line);border-radius:18px;
+    box-shadow:0 24px 60px rgba(24,32,56,.14);padding:34px 32px}
+  .auth-card .brand-logo{width:46px;height:46px;margin-bottom:16px}
+  .auth-card h2{font-size:20px;font-weight:700;letter-spacing:-.4px}
+  .auth-card .auth-sub{font-size:13px;color:var(--sub);margin:6px 0 24px}
+  .auth-card .field{margin-bottom:18px}
+  .auth-card input{width:100%;padding:11px 13px;border:1px solid #dfe3ec;border-radius:9px;font-size:14px;outline:none;transition:.18s}
+  .auth-card input:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+  .auth-err{color:var(--red);font-size:12.5px;min-height:18px;margin-bottom:8px}
+  .auth-tip{font-size:12px;color:var(--sub);margin-top:16px;line-height:1.6}
+  .auth-card .btn{width:100%;justify-content:center;padding:11px}
 </style>
 </head>
 <body>
-<div class="wrap">
+<!-- 访问鉴权登录门 -->
+<div id="authGate">
+  <div class="auth-card">
+    <div class="brand-logo">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>
+    </div>
+    <h2 id="authTitle">域名管家</h2>
+    <div class="auth-sub" id="authSub">正在检查访问状态…</div>
+    <form id="authForm" onsubmit="submitAuth(event)">
+      <div class="field">
+        <label for="authPwd" style="display:block;font-size:12.5px;font-weight:500;margin-bottom:6px">访问密码</label>
+        <input type="password" id="authPwd" autocomplete="current-password" placeholder="请输入访问密码" required>
+      </div>
+      <div class="auth-err" id="authErr"></div>
+      <button class="btn" type="submit" id="authBtn">登录</button>
+    </form>
+    <div class="auth-tip" id="authTip">为保护域名记录与密钥安全，访问与管理操作需要登录后才能进行。</div>
+  </div>
+</div>
+<div class="wrap" id="appWrap" style="display:none">
   <header>
     <div class="brand">
       <div class="brand-logo">
@@ -175,6 +209,8 @@
     <div class="header-actions">
       <button class="btn ghost sm" onclick="openSettings()">⚙ 全局设置</button>
       <button class="btn ghost sm" onclick="openLogs()">📋 续期日志</button>
+      <button class="btn ghost sm" onclick="openPwdModal()">🔒 修改密码</button>
+      <button class="btn ghost sm" onclick="logout()">退出</button>
     </div>
   </header>
 
@@ -278,10 +314,104 @@
   </div>
 </div>
 
+<!-- 修改访问密码弹窗 -->
+<div id="pwdModal" class="modal-mask" style="display:none;position:fixed;inset:0;z-index:50;align-items:center;justify-content:center">
+  <div class="card modal-card" style="width:min(420px,92vw);margin:0">
+    <h2 style="font-size:18px;margin-bottom:14px">修改访问密码</h2>
+    <div class="field" style="margin-bottom:12px"><label>当前密码</label><input type="password" id="pwdOld" placeholder="请输入当前密码"></div>
+    <div class="field"><label>新密码（至少 8 位）</label><input type="password" id="pwdNew" placeholder="请输入新密码"></div>
+    <div style="text-align:right;margin-top:18px">
+      <button class="btn ghost sm" onclick="closeModal('pwdModal')">取消</button>
+      <button class="btn sm" onclick="savePwd()">保存</button>
+    </div>
+  </div>
+</div>
+
 <script>
 let providers = [];
 let current = 'all';
 let settings = {};
+
+// ---- 访问鉴权（会话过期时所有接口统一跳登录门） ----
+let authMode = 'login';
+const _rawFetch = window.fetch.bind(window);
+window.fetch = async function(input, init){
+  const res = await _rawFetch(input, init);
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  if (res.status === 401 && url.includes('/api/') && !url.includes('/api/auth/')) {
+    showAuthGate('login');
+    toast('登录已过期，请重新登录');
+  }
+  return res;
+};
+async function apiJson(url, opt){
+  const r = await fetch(url, opt);
+  try { return await r.json(); } catch(e){ return {}; }
+}
+function showAuthGate(mode){
+  authMode = mode;
+  document.getElementById('appWrap').style.display = 'none';
+  document.getElementById('authGate').style.display = 'flex';
+  document.getElementById('authErr').textContent = '';
+  document.getElementById('authPwd').value = '';
+  if (mode === 'setup') {
+    document.getElementById('authTitle').textContent = '首次使用 · 设置访问密码';
+    document.getElementById('authSub').textContent = '请设置一个至少 8 位的访问密码，用来保护域名记录、续期操作与 API 密钥。';
+    document.getElementById('authBtn').textContent = '设置密码并进入';
+    document.getElementById('authPwd').autocomplete = 'new-password';
+    document.getElementById('authPwd').placeholder = '至少 8 位，建议混合字母与数字';
+    document.getElementById('authTip').textContent = '密码仅以加盐哈希保存在你的 NAS 本地，忘记密码需删除 data/auth.json 后重新设置。';
+  } else {
+    document.getElementById('authTitle').textContent = '域名管家';
+    document.getElementById('authSub').textContent = '请输入访问密码以查看和管理域名。';
+    document.getElementById('authBtn').textContent = '登录';
+    document.getElementById('authPwd').autocomplete = 'current-password';
+    document.getElementById('authPwd').placeholder = '请输入访问密码';
+    document.getElementById('authTip').textContent = '为保护域名记录与密钥安全，访问与管理操作需要登录后才能进行。';
+  }
+  setTimeout(()=>document.getElementById('authPwd').focus(), 80);
+}
+async function submitAuth(ev){
+  ev.preventDefault();
+  const pwd = document.getElementById('authPwd').value;
+  const btn = document.getElementById('authBtn');
+  btn.disabled = true;
+  document.getElementById('authErr').textContent = '';
+  const r = await apiJson('/api/auth/' + (authMode === 'setup' ? 'setup' : 'login'), {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({password: pwd})
+  });
+  btn.disabled = false;
+  if (!r.ok) { document.getElementById('authErr').textContent = r.message || '操作失败'; return; }
+  document.getElementById('authGate').style.display = 'none';
+  document.getElementById('appWrap').style.display = '';
+  await init();
+}
+async function logout(){
+  await apiJson('/api/auth/logout', {method:'POST'});
+  showAuthGate('login');
+}
+function openPwdModal(){
+  document.getElementById('pwdOld').value = '';
+  document.getElementById('pwdNew').value = '';
+  document.getElementById('pwdModal').style.display = 'flex';
+}
+async function savePwd(){
+  const r = await apiJson('/api/auth/password', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({old_password: document.getElementById('pwdOld').value,
+                          new_password: document.getElementById('pwdNew').value})
+  });
+  if (!r.ok) { toast('❌ ' + (r.message || '修改失败')); return; }
+  closeModal('pwdModal');
+  toast('访问密码已修改');
+}
+async function boot(){
+  const st = await apiJson('/api/auth/status');
+  if (!st.authenticated) { showAuthGate(st.initialized ? 'login' : 'setup'); return; }
+  document.getElementById('authGate').style.display = 'none';
+  document.getElementById('appWrap').style.display = '';
+  await init();
+}
 
 function visibleKeys(){
   const v = settings.visible_sources;
@@ -655,7 +785,7 @@ async function saveSettings(){
 }
 
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-init();
+boot();
 </script>
 </body>
 </html>
